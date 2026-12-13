@@ -9,7 +9,7 @@ const DB_KEY = process.env.TORBOX_POOL_DB_ADMIN_KEY?.trim();
 if (!DB_URL || !DB_KEY) {
   console.error('Missing TORBOX_POOL_DB_URL or TORBOX_POOL_DB_ADMIN_KEY');
   process.exit(1);
-}
+} 
 
 const TORBOX_SUPABASE_REF = 'bejxfytknnkoegtteuzs';
 const TORBOX_SUPABASE_AUTH = `https://${TORBOX_SUPABASE_REF}.supabase.co/auth/v1`;
