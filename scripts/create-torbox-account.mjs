@@ -137,44 +137,37 @@ async function createMailbox() {
 
   const domain = randomChoice(activeDomains).domain;
   const email = `${generateUsername()}@${domain}`;
-  const mailPassword = generatePassword(16);
+  const mailPassword = crypto.randomBytes(12).toString('hex'); // clean alphanumeric for mail.tm
 
   const createRes = await fetch(`${MAIL_API}/accounts`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ address: email, password: mailPassword }),
   });
+  const created = await createRes.json().catch(() => ({}));
   if (!createRes.ok) {
-    throw new Error(`mail.tm account create failed (${createRes.status}): ${await createRes.text()}`);
+    throw new Error(`mail.tm account create failed (${createRes.status}): ${JSON.stringify(created)}`);
   }
 
-  const tokenRes = await fetch(`${MAIL_API}/token`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ address: email, password: mailPassword }),
-  }).then((r) => r.json());
+  const resolvedAddress = created.address || email;
 
-  if (!tokenRes.token) throw new Error(`mail.tm token failed: ${JSON.stringify(tokenRes)}`);
-  return { email, mailToken: tokenRes.token };
-}
-
-async function waitForVerificationLink(mailToken, maxAttempts = 25, intervalMs = 3000) {
-  const headers = { Authorization: `Bearer ${mailToken}` };
-  for (let i = 1; i <= maxAttempts; i++) {
-    await sleep(intervalMs);
-    const list = await fetch(`${MAIL_API}/messages`, { headers }).then((r) => r.json());
-    const messages = list['hydra:member'] ?? [];
-
-    for (const msg of messages) {
-      const full = await fetch(`${MAIL_API}/messages/${msg.id}`, { headers }).then((r) => r.json());
-      const body = [...(full.html ?? []), full.text ?? ''].join('\n').replace(/&amp;/g, '&');
-      const match = body.match(
-        /https:\/\/(?:[^\s"'<>]*awstrack\.me\/L0\/[^\s"'<>]+|bejxfytknnkoegtteuzs\.supabase\.co\/auth\/v1\/verify[^\s"'<>]+)/i
-      );
-      if (match) return match[0];
+  // Give mail.tm a moment to propagate the new account and retry /token on transient 401s
+  let lastErr = null;
+  for (let attempt = 1; attempt <= 4; attempt++) {
+    await sleep(1500 * attempt);
+    const tokenRes = await fetch(`${MAIL_API}/token`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ address: resolvedAddress, password: mailPassword }),
+    });
+    const tokenData = await tokenRes.json().catch(() => ({}));
+    if (tokenRes.ok && tokenData.token) {
+      return { email: resolvedAddress, mailToken: tokenData.token };
     }
+    lastErr = tokenData;
   }
-  throw new Error('Timed out waiting for TorBox confirmation email');
+
+  throw new Error(`mail.tm token failed after retries: ${JSON.stringify(lastErr)}`);
 }
 
 // --- Main Flow ---
