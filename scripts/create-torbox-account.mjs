@@ -1,7 +1,9 @@
 // scripts/create-torbox-account.mjs
 import crypto from 'node:crypto';
 
-const DB_URL = process.env.TORBOX_POOL_DB_URL?.trim().replace(/\/+$/, '');
+const DB_URL = process.env.TORBOX_POOL_DB_URL?.trim()
+  .replace(/\/+$/, '')
+  .replace(/\/rest\/v1$/i, '');
 const DB_KEY = process.env.TORBOX_POOL_DB_ADMIN_KEY?.trim();
 
 if (!DB_URL || !DB_KEY) {
