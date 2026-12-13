@@ -41,7 +41,6 @@ function generatePassword(length = 18) {
   const symbols = '!@#$%^&*_-';
   const all = upper + lower + digits + symbols;
 
-  // Guarantee at least one char from every class
   const chars = [
     upper[crypto.randomInt(0, upper.length)],
     lower[crypto.randomInt(0, lower.length)],
@@ -129,7 +128,6 @@ async function dbUpdateAccount(accNo, patch) {
   return data[0];
 }
 
-// --- Swappable Email Provider (mail.tm) ---
 async function createMailbox() {
   const domainsRes = await fetch(`${MAIL_API}/domains`).then((r) => r.json());
   const activeDomains = (domainsRes['hydra:member'] ?? []).filter((d) => d.isActive !== false);
@@ -137,7 +135,7 @@ async function createMailbox() {
 
   const domain = randomChoice(activeDomains).domain;
   const email = `${generateUsername()}@${domain}`;
-  const mailPassword = crypto.randomBytes(12).toString('hex'); // clean alphanumeric for mail.tm
+  const mailPassword = crypto.randomBytes(12).toString('hex');
 
   const createRes = await fetch(`${MAIL_API}/accounts`, {
     method: 'POST',
@@ -151,7 +149,6 @@ async function createMailbox() {
 
   const resolvedAddress = created.address || email;
 
-  // Give mail.tm a moment to propagate the new account and retry /token on transient 401s
   let lastErr = null;
   for (let attempt = 1; attempt <= 4; attempt++) {
     await sleep(1500 * attempt);
@@ -170,6 +167,25 @@ async function createMailbox() {
   throw new Error(`mail.tm token failed after retries: ${JSON.stringify(lastErr)}`);
 }
 
+async function waitForVerificationLink(mailToken, maxAttempts = 25, intervalMs = 3000) {
+  const headers = { Authorization: `Bearer ${mailToken}` };
+  for (let i = 1; i <= maxAttempts; i++) {
+    await sleep(intervalMs);
+    const list = await fetch(`${MAIL_API}/messages`, { headers }).then((r) => r.json());
+    const messages = list['hydra:member'] ?? [];
+
+    for (const msg of messages) {
+      const full = await fetch(`${MAIL_API}/messages/${msg.id}`, { headers }).then((r) => r.json());
+      const body = [...(full.html ?? []), full.text ?? ''].join('\n').replace(/&amp;/g, '&');
+      const match = body.match(
+        /https:\/\/(?:[^\s"'<>]*awstrack\.me\/L0\/[^\s"'<>]+|bejxfytknnkoegtteuzs\.supabase\.co\/auth\/v1\/verify[^\s"'<>]+)/i
+      );
+      if (match) return match[0];
+    }
+  }
+  throw new Error('Timed out waiting for TorBox confirmation email');
+}
+
 // --- Main Flow ---
 let savedAccNo = null;
 
@@ -182,7 +198,6 @@ try {
   const torboxPassword = generatePassword(18);
   console.log(`Inbox ready: ${email}`);
 
-  // Phase 1: Signup on TorBox's Supabase
   const signupRes = await fetch(`${TORBOX_SUPABASE_AUTH}/signup`, {
     method: 'POST',
     headers: { apikey: anonKey, 'Content-Type': 'application/json', 'User-Agent': UA },
@@ -193,7 +208,6 @@ try {
     throw new Error(`TorBox signup failed (${signupRes.status}): ${JSON.stringify(signupData)}`);
   }
 
-  // Save immediately as 'pending' so credentials are never lost if verification drops
   const inserted = await dbInsertAccount({
     email,
     password: torboxPassword,
@@ -205,7 +219,6 @@ try {
   savedAccNo = inserted.acc_no;
   console.log(`Saved pending row acc_no=${savedAccNo}. Waiting for verification email...`);
 
-  // Phase 2: Poll inbox and follow confirmation redirect
   const verifyUrl = await waitForVerificationLink(mailToken);
   const verifyRes = await fetch(verifyUrl, {
     method: 'GET',
@@ -214,7 +227,6 @@ try {
   });
   console.log(`Email verified (HTTP ${verifyRes.status})`);
 
-  // Phase 3: Sign in and verify TorBox backend provisioning
   const loginRes = await fetch(`${TORBOX_SUPABASE_AUTH}/token?grant_type=password`, {
     method: 'POST',
     headers: { apikey: anonKey, 'Content-Type': 'application/json', 'User-Agent': UA },
