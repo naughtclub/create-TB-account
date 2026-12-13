@@ -3,7 +3,7 @@ name: Create TorBox Account
 on:
   workflow_dispatch:
   schedule:
-    - cron: '17 * * * *'
+    - cron: '0 * * * *'
  
 concurrency:
   group: create-torbox-account
