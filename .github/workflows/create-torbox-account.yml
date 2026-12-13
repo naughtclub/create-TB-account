@@ -2,9 +2,12 @@ name: Create TorBox Account
 
 on:
   workflow_dispatch:
-  # Uncomment below to auto-create 1 account every 6 hours on a fresh runner IP
-  # schedule:
-  #   - cron: '17 */6 * * *'
+  schedule:
+    - cron: '17 * * * *'
+
+concurrency:
+  group: create-torbox-account
+  cancel-in-progress: false
 
 jobs:
   provision-account:
